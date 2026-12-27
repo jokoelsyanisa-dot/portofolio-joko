@@ -1,0 +1,167 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Absen Wajah Berwarna</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  body{font-family:'Poppins',sans-serif;}
+  video,#overlay{transform:scaleX(-1);}
+</style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-violet-600 via-pink-500 to-orange-400 text-slate-800">
+
+<nav class="max-w-6xl mx-auto flex justify-between items-center px-5 py-5 text-white">
+  <div class="flex items-center gap-3">
+    <div class="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-2xl shadow-lg">📸</div>
+    <div><p class="font-extrabold text-xl leading-none">FACE ABSEN</p>
+    <p class="text-xs text-white/80">Validasi Wajah Asli</p></div>
+  </div>
+  <div class="bg-white/20 backdrop-blur px-4 py-2 rounded-2xl text-right">
+    <p id="jam" class="font-extrabold leading-none">00:00:00</p>
+    <p id="tanggal" class="text-[11px] text-white/80"></p>
+  </div>
+</nav>
+
+<header class="text-center px-5 pt-2 pb-8 text-white">
+  <span class="bg-white text-pink-600 text-xs font-extrabold px-4 py-1.5 rounded-full shadow">✨ WAJAH HARUS TERDETEKSI</span>
+  <h1 class="text-4xl md:text-6xl font-extrabold mt-4 drop-shadow">Absen Wajah Otomatis</h1>
+  <p class="text-white/90 mt-2">Tangan, risol, foto tembok tidak bisa absen. Harus wajah asli!</p>
+</header>
+
+<main class="max-w-6xl mx-auto px-5 pb-16 grid md:grid-cols-5 gap-6">
+  <section class="md:col-span-3 bg-white rounded-[2rem] p-5 shadow-2xl">
+    <div class="relative rounded-3xl overflow-hidden bg-gradient-to-br from-cyan-400 to-blue-600 aspect-[4/3]">
+      <video id="video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+      <canvas id="overlay" class="absolute inset-0 w-full h-full"></canvas>
+      <canvas id="canvas" class="hidden"></canvas>
+      <span id="statusKamera" class="absolute top-3 left-3 bg-red-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow">🔴 Kamera Mati</span>
+      <span id="statusWajah" class="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs font-bold px-4 py-1.5 rounded-full whitespace-nowrap">Menunggu kamera...</span>
+    </div>
+
+    <input id="nama" type="text" placeholder="✍️ Tulis nama kamu dulu..."
+      class="w-full mt-4 bg-pink-50 border-2 border-pink-200 rounded-2xl px-4 py-3.5 outline-none focus:border-pink-500 font-semibold">
+
+    <div class="grid grid-cols-2 gap-3 mt-3">
+      <button onclick="nyalakanKamera()" class="bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-extrabold py-3.5 rounded-2xl shadow-lg">🎥 Nyalakan Kamera</button>
+      <button id="btnAbsen" onclick="absen()" class="bg-slate-300 text-white font-extrabold py-3.5 rounded-2xl shadow-lg">🚫 Wajah Belum Terdeteksi</button>
+    </div>
+  </section>
+
+  <section class="md:col-span-2 bg-white rounded-[2rem] p-5 shadow-2xl">
+    <div class="flex justify-between items-center">
+      <h2 class="font-extrabold text-lg">🎉 Riwayat Absen</h2>
+      <span id="total" class="bg-gradient-to-r from-violet-500 to-pink-500 text-white text-xs font-bold px-3 py-1 rounded-full">0 orang</span>
+    </div>
+    <div id="daftar" class="mt-4 space-y-3 max-h-[420px] overflow-auto pr-1"></div>
+    <button onclick="hapusSemua()" class="w-full mt-4 bg-red-50 text-red-500 font-bold py-2.5 rounded-2xl text-sm">🗑️ Hapus Semua Data</button>
+  </section>
+</main>
+
+<footer class="text-center text-white/90 text-sm pb-8 font-semibold">Dibuat oleh Elsya Hutama Septyana • Tailwind CSS + Face API</footer>
+
+<script>
+let stream=null, wajahTerdeteksi=false, modelSiap=false;
+let data=JSON.parse(localStorage.getItem('absen')||'[]');
+
+function updateJam(){
+  const s=new Date();
+  jam.textContent=s.toLocaleTimeString('id-ID');
+  tanggal.textContent=s.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+setInterval(updateJam,1000);updateJam();
+
+async function muatModel(){
+  statusWajah.textContent='⏳ Memuat pendeteksi wajah...';
+  await faceapi.nets.tinyFaceDetector.loadFromUri('https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights');
+  modelSiap=true;
+  statusWajah.textContent='✅ Pendeteksi siap, nyalakan kamera';
+}
+muatModel();
+
+async function nyalakanKamera(){
+  if(!modelSiap) return alert('Tunggu sebentar, pendeteksi wajah lagi dimuat');
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:true});
+    video.srcObject=stream;
+    statusKamera.textContent='🟢 Kamera Aktif';
+    statusKamera.className='absolute top-3 left-3 bg-green-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow';
+    deteksiTerus();
+  }catch(e){alert('Izinkan kamera di browser ya');}
+}
+
+async function deteksiTerus(){
+  overlay.width=video.videoWidth||640;
+  overlay.height=video.videoHeight||480;
+  const ctx=overlay.getContext('2d');
+
+  setInterval(async()=>{
+    if(!stream) return;
+    const hasil=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.5}));
+    ctx.clearRect(0,0,overlay.width,overlay.height);
+
+    if(hasil.length===1){
+      wajahTerdeteksi=true;
+      const box=hasil[0].box;
+      ctx.strokeStyle='#22c55e'; ctx.lineWidth=4;
+      ctx.strokeRect(box.x,box.y,box.width,box.height);
+      statusWajah.textContent='✅ Wajah terdeteksi, silakan absen';
+      statusWajah.className='absolute bottom-3 left-1/2 -translate-x-1/2 bg-green-500 text-white text-xs font-bold px-4 py-1.5 rounded-full whitespace-nowrap';
+      btnAbsen.textContent='✅ Absen Sekarang';
+      btnAbsen.className='bg-gradient-to-r from-pink-500 to-orange-500 text-white font-extrabold py-3.5 rounded-2xl shadow-lg';
+    }else if(hasil.length>1){
+      wajahTerdeteksi=false;
+      statusWajah.textContent='⚠️ Ada '+hasil.length+' wajah, harus 1 orang saja';
+      btnAbsen.textContent='🚫 Terlalu Banyak Wajah';
+      btnAbsen.className='bg-slate-300 text-white font-extrabold py-3.5 rounded-2xl shadow-lg';
+    }else{
+      wajahTerdeteksi=false;
+      statusWajah.textContent='❌ Wajah tidak terdeteksi';
+      statusWajah.className='absolute bottom-3 left-1/2 -translate-x-1/2 bg-red-500 text-white text-xs font-bold px-4 py-1.5 rounded-full whitespace-nowrap';
+      btnAbsen.textContent='🚫 Wajah Belum Terdeteksi';
+      btnAbsen.className='bg-slate-300 text-white font-extrabold py-3.5 rounded-2xl shadow-lg';
+    }
+  },300);
+}
+
+function absen(){
+  const n=nama.value.trim();
+  if(!n) return alert('Tulis nama dulu ya');
+  if(!stream) return alert('Nyalakan kamera dulu ya');
+  if(!wajahTerdeteksi) return alert('❌ Ditolak! Wajah asli tidak terdeteksi. Tangan / benda lain tidak bisa absen.');
+
+  canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+  const c=canvas.getContext('2d');
+  c.translate(canvas.width,0); c.scale(-1,1);
+  c.drawImage(video,0,0);
+
+  data.unshift({nama:n,foto:canvas.toDataURL('image/jpeg',0.7),waktu:new Date().toLocaleTimeString('id-ID')});
+  localStorage.setItem('absen',JSON.stringify(data));
+  nama.value=''; tampilkan();
+  alert('🎉 Absen berhasil, terima kasih '+n);
+}
+
+function tampilkan(){
+  total.textContent=data.length+' orang';
+  daftar.innerHTML=data.length?data.map(d=>`
+    <div class="flex items-center gap-3 bg-gradient-to-r from-violet-50 to-pink-50 rounded-2xl p-3">
+      <img src="${d.foto}" class="w-14 h-14 rounded-2xl object-cover">
+      <div class="flex-1"><p class="font-bold">${d.nama}</p>
+      <p class="text-xs text-slate-500">Hadir pukul ${d.waktu}</p></div>
+      <span class="bg-green-500 text-white text-xs font-bold px-2 py-1 rounded-full">✓ Hadir</span>
+    </div>`).join(''):'<p class="text-slate-400 text-sm text-center py-10">Belum ada yang absen hari ini.</p>';
+}
+function hapusSemua(){ if(confirm('Hapus semua data?')){data=[];localStorage.removeItem('absen');tampilkan();} }
+tampilkan();
+</script>
+</body>
+</html>
+Terus refresh Chrome e *Ctrl + F5*, nyalakno kamera, enteni tulisan *✅ Pendeteksi siap*.
+
+Saiki cobak mas: tutup rai sampean nganggo tangan, tombol e kudune dadi abu-abu *🚫 Wajah Belum Terdeteksi*. Nek rai ketok, metu kotak ijo lan tombol e dadi pink.
+
+Wes kenek validasi ne opo durung?
